@@ -12,15 +12,16 @@ internal static class Program
         Console.OutputEncoding = Encoding.UTF8;
         Console.WriteLine("=== DEMO EDUHUB CH02 - KIẾN TRÚC SOLID & DIP ===\n");
 
-        // Composition Root: chỉ duy nhất Program.cs khởi tạo các đối tượng cụ thể bằng từ khóa `new`
-        IClubRepository clubRepo = new InMemoryClubRepository();
+        // Composition Root: nối dependency với Decorator Pattern và Factory Pattern
+        IAppLogger logger = new ConsoleLogger();
+        IClubRepository clubRepo = new LoggingClubRepository(new InMemoryClubRepository(), logger);
         IMemberRepository memberRepo = new InMemoryMemberRepository();
         IEventRepository eventRepo = new InMemoryEventRepository();
-        IAppLogger logger = new ConsoleLogger();
 
-        INotificationService emailNotifier = new EmailNotificationService();
-        INotificationService smsNotifier = new SmsNotificationService();
-        INotificationService slackNotifier = new SlackNotificationService();
+        INotificationServiceFactory notificationFactory = new NotificationServiceFactory();
+        INotificationService emailNotifier = notificationFactory.Create(NotificationChannel.Email);
+        INotificationService smsNotifier = notificationFactory.Create(NotificationChannel.Sms);
+        INotificationService slackNotifier = notificationFactory.Create(NotificationChannel.Slack);
 
         IClubService clubServiceWithEmail = new ClubService(clubRepo, memberRepo, emailNotifier, logger);
         IClubService clubServiceWithSms = new ClubService(clubRepo, memberRepo, smsNotifier, logger);
