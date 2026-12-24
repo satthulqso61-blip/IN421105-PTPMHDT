@@ -10,6 +10,7 @@ public sealed class EventService : IEventService
     private readonly IEventRepository _eventRepository;
     private readonly INotificationService _notificationService;
     private readonly IAppLogger _logger;
+    private readonly List<IEventObserver> _observers = [];
 
     public EventService(
         IClubRepository clubRepository,
@@ -25,6 +26,19 @@ public sealed class EventService : IEventService
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
+    public void Subscribe(IEventObserver observer)
+    {
+        ArgumentNullException.ThrowIfNull(observer);
+        if (!_observers.Contains(observer))
+            _observers.Add(observer);
+    }
+
+    public void Unsubscribe(IEventObserver observer)
+    {
+        ArgumentNullException.ThrowIfNull(observer);
+        _observers.Remove(observer);
+    }
+
     public Event CreateEvent(
         Guid clubId,
         string title,
@@ -38,6 +52,9 @@ public sealed class EventService : IEventService
         var clubEvent = Event.Create(club.Id, title, eventDate, location, maxParticipants);
         _eventRepository.Add(clubEvent);
         _logger.LogInfo($"Đã tạo sự kiện '{clubEvent.Title}' cho CLB '{club.Name}' vào {clubEvent.EventDate:dd/MM/yyyy HH:mm}.");
+
+        foreach (var observer in _observers.ToList())
+            observer.OnEventCreated(clubEvent, club);
 
         return clubEvent;
     }

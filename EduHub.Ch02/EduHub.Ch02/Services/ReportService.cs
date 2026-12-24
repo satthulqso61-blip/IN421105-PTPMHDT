@@ -1,4 +1,3 @@
-using System.Text;
 using EduHub.Ch02.Interfaces;
 
 namespace EduHub.Ch02.Services;
@@ -9,17 +8,26 @@ public sealed class ReportService : IReportService
     private readonly IMemberRepository _memberRepository;
     private readonly IEventRepository _eventRepository;
     private readonly IAppLogger _logger;
+    private IReportStrategy _reportStrategy;
 
     public ReportService(
         IClubRepository clubRepository,
         IMemberRepository memberRepository,
         IEventRepository eventRepository,
+        IReportStrategy reportStrategy,
         IAppLogger logger)
     {
         _clubRepository = clubRepository ?? throw new ArgumentNullException(nameof(clubRepository));
         _memberRepository = memberRepository ?? throw new ArgumentNullException(nameof(memberRepository));
         _eventRepository = eventRepository ?? throw new ArgumentNullException(nameof(eventRepository));
+        _reportStrategy = reportStrategy ?? throw new ArgumentNullException(nameof(reportStrategy));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+    }
+
+    public void SetStrategy(IReportStrategy strategy)
+    {
+        _reportStrategy = strategy ?? throw new ArgumentNullException(nameof(strategy));
+        _logger.LogInfo($"Đã chuyển chiến lược xuất báo cáo sang {strategy.GetType().Name}.");
     }
 
     public string GenerateSummaryReport()
@@ -28,29 +36,7 @@ public sealed class ReportService : IReportService
         var members = _memberRepository.GetAll();
         var events = _eventRepository.GetAll();
 
-        var builder = new StringBuilder();
-        builder.AppendLine("=== BÁO CÁO TỔNG HỢP HỆ THỐNG EDUHUB (CH02) ===");
-        builder.AppendLine($"Tổng số CLB: {clubs.Count}");
-        builder.AppendLine($"Tổng số thành viên: {members.Count}");
-        builder.AppendLine($"Tổng số sự kiện: {events.Count}");
-        builder.AppendLine();
-        builder.AppendLine("--- Chi tiết CLB ---");
-        foreach (var club in clubs)
-        {
-            var status = club.HasRoom() ? "Còn chỗ" : "Đã đầy";
-            builder.AppendLine($"- {club.Name}: {club.MemberIds.Count}/{club.MaxMembers} thành viên ({status})");
-
-            var clubEvents = _eventRepository.GetByClubId(club.Id);
-            foreach (var ev in clubEvents)
-            {
-                builder.AppendLine(
-                    $"  * Sự kiện '{ev.Title}' ({ev.EventDate:dd/MM/yyyy}): " +
-                    $"Đăng ký {ev.RegisteredMemberIds.Count}/{ev.MaxParticipants}, " +
-                    $"Check-in {ev.CheckedInMemberIds.Count}");
-            }
-        }
-
-        _logger.LogInfo("Đã tạo báo cáo tổng hợp EduHub.");
-        return builder.ToString();
+        _logger.LogInfo($"Đang xuất báo cáo bằng {_reportStrategy.GetType().Name}.");
+        return _reportStrategy.Format(clubs, members, events);
     }
 }
