@@ -15,22 +15,44 @@ public class EventService(IEventRepository events, IClubRepository clubs, IRegis
     public async Task<EventDto> GetByIdAsync(Guid id, CancellationToken ct = default)
         => (await events.GetByIdAsync(id, ct) ?? throw new NotFoundException("Sự kiện không tồn tại.")).ToDto();
 
-    public Task<EventDto> CreateAsync(CreateEventCommand cmd, CancellationToken ct = default)
+    public async Task<EventDto> CreateAsync(CreateEventCommand cmd, CancellationToken ct = default)
     {
-        // TODO [Nhiệm vụ 3] 1. Kiểm tra club tồn tại (clubs.ExistsAsync), nếu không: throw new BusinessRuleException(...)
-        //  2. Event.Create(...) với StartTime đổi sang UTC, events.Add(ev)
-        //  3. await uow.SaveChangesAsync(ct)   (đúng MỘT lần)
-        //  4. [Nhiệm vụ 6] logger.LogInformation với thuộc tính có cấu trúc {EventId}, {ClubId}, {Capacity}
-        //  5. return ev.ToDto()
-        throw new NotImplementedException();
+        if (!await clubs.ExistsAsync(cmd.ClubId, ct))
+            throw new BusinessRuleException($"Câu lạc bộ {cmd.ClubId} không tồn tại.");
+
+        var startTimeUtc = NormalizeToUtc(cmd.StartTime);
+        var ev = Event.Create(cmd.Name, cmd.ClubId, startTimeUtc, cmd.Capacity, cmd.Description, cmd.Location);
+        events.Add(ev);
+        await uow.SaveChangesAsync(ct);
+
+        logger.LogInformation(
+            "Đã tạo sự kiện {EventId} cho câu lạc bộ {ClubId} với sức chứa {Capacity}",
+            ev.Id, ev.ClubId, ev.Capacity);
+
+        return ev.ToDto();
     }
 
-    public Task<EventDto> UpdateAsync(Guid id, UpdateEventCommand cmd, CancellationToken ct = default)
+    public async Task<EventDto> UpdateAsync(Guid id, UpdateEventCommand cmd, CancellationToken ct = default)
     {
-        // TODO [Nhiệm vụ 3] Lấy event (không có thì NotFoundException); nếu cmd.Capacity nhỏ hơn số người đã đăng ký
-        //  (registrations.CountActiveByEventIdAsync) thì BusinessRuleException; ev.Update(...); SaveChangesAsync; trả DTO.
-        throw new NotImplementedException();
+        var ev = await events.GetByIdAsync(id, ct) ?? throw new NotFoundException("Sự kiện không tồn tại.");
+
+        var activeCount = await registrations.CountActiveByEventIdAsync(id, ct);
+        if (cmd.Capacity < activeCount)
+            throw new BusinessRuleException(
+                $"Sức chứa mới ({cmd.Capacity}) không thể nhỏ hơn số người đã đăng ký ({activeCount}).");
+
+        var startTimeUtc = NormalizeToUtc(cmd.StartTime);
+        ev.Update(cmd.Name, cmd.Description, cmd.Location, startTimeUtc, cmd.Capacity);
+        await uow.SaveChangesAsync(ct);
+
+        logger.LogInformation("Đã cập nhật sự kiện {EventId} với sức chứa {Capacity}", ev.Id, ev.Capacity);
+        return ev.ToDto();
     }
+
+    private static DateTime NormalizeToUtc(DateTime value)
+        => value.Kind == DateTimeKind.Unspecified
+            ? DateTime.SpecifyKind(value, DateTimeKind.Utc)
+            : value.ToUniversalTime();
 
     public async Task DeleteAsync(Guid id, CancellationToken ct = default)
     {
