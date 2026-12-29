@@ -33,6 +33,23 @@ Cài công cụ nếu chưa có: `dotnet tool install --global dotnet-ef`.
 1. Vì sao dự án này có `IEventRepository` nhưng không tạo `IMemberRepository` hay generic `IRepository<T>`?
 2. `IUnitOfWork` có cần thiết không khi `DbContext` đã là Unit of Work? Nêu một lý do giữ và một lý do bỏ.
 
+### Trả lời
+
+1. **Vì sao có `IEventRepository` nhưng không tạo `IMemberRepository` hay generic `IRepository<T>`?**
+   - **Không tạo `IMemberRepository` (YAGNI & ISP):** Trong phạm vi Chương 4 chưa có use case CRUD riêng cho `Member`. Nhu cầu duy nhất liên quan tới `Member` là kiểm tra tồn tại (`MemberExistsAsync`) và ghép tên/email khi xem danh sách đăng ký sự kiện (`GetByEventAsync`) — đều được đặt gọn trong `IRegistrationRepository`. Tạo sẵn `IMemberRepository` khi chưa có nhu cầu chỉ làm tăng mã thừa (over-engineering).
+   - **Không tạo generic `IRepository<T>`:**
+     - Mỗi thực thể/aggregate có truy vấn nghiệp vụ đặc thù (ví dụ `Event` cần lọc theo `clubId` + tìm kiếm + phân trang ổn định theo `StartTime, Id`; `Registration` cần `CountActiveByEventIdAsync`, `ExistsAsync`, join `Member`). Một `IRepository<T>` chung dễ bị phình to, hoặc ép trả về `IQueryable<T>` làm rò rỉ chi tiết ORM (EF Core) lên tầng `Application`.
+     - `IRepository<T>` thường chỉ là lớp bọc trùng lặp lại `DbSet<T>` mà không mang thêm ý nghĩa miền nghiệp vụ, đồng thời dễ vi phạm nguyên lý **ISP** khi thực thể chỉ đọc hoặc không được phép xóa lại bị lộ các hàm `Add`/`Remove`.
+   - **Khi nào nên tạo repository riêng:** Khi aggregate có nghiệp vụ/truy vấn thực sự riêng biệt và cần cô lập tầng `Application` khỏi chi tiết lưu trữ để kiểm thử bằng mock.
+
+2. **`IUnitOfWork` có cần thiết không khi `DbContext` đã là Unit of Work?**
+   - Bản thân `EduHubDbContext` đã triển khai sẵn cả **Repository** (`DbSet<T>`) lẫn **Unit of Work** (change tracker + `SaveChangesAsync` gói các thay đổi trong một transaction).
+   - **Lý do giữ `IUnitOfWork`:**
+     - Giúp tầng `EduHub.Application` **không phụ thuộc trực tiếp vào gói `Microsoft.EntityFrameworkCore`** (tuân thủ **DIP** trong Clean Architecture). Nhờ đó có thể viết unit test cô lập cho handler bằng `Moq` (kiểm tra `SaveChangesAsync` được gọi đúng 1 lần khi hợp lệ và 0 lần khi sự kiện đầy — như trong `RegisterForEventTests`) mà không cần dựng `DbContext` hay database.
+     - Đảm bảo tính nguyên tử (atomicity): repository chỉ `Add`/`Remove` trên change tracker, còn handler chủ động gọi `uow.SaveChangesAsync(ct)` đúng một lần cuối use case.
+   - **Lý do có thể bỏ `IUnitOfWork`:**
+     - Tăng thêm một lớp trừu tượng mỏng (`EfUnitOfWork` chỉ chuyển tiếp đúng 1 dòng gọi `db.SaveChangesAsync(ct)`). Trong các ứng dụng CRUD nhỏ/vừa hoặc khi chấp nhận tầng `Application` dùng trực tiếp `DbContext` (kèm integration test qua Testcontainers/PostgreSQL thật hoặc SQLite in-memory), bỏ `IUnitOfWork` giúp code gọn, dễ đọc và giảm boilerplate.
+
 ## Quy trình nộp bài
 
 Làm trên nhánh `feature/ch04-<mssv>`, mỗi tính năng một commit theo Conventional Commits (ví dụ `feat(db): add EF Core mappings and Init migration`), rồi mở Pull Request về `main`, mô tả đủ what, why, how to test.
